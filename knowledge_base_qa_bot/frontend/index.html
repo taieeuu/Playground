@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Knowledge Base Q&amp;A</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-50 min-h-screen p-8">
+  <div class="max-w-6xl mx-auto">
+    <h1 class="text-3xl font-bold text-gray-900 mb-2">Knowledge Base Q&amp;A Bot</h1>
+    <p class="text-gray-500 mb-8">Fan-out comparison: Strategy A (BM25) vs Strategy B (Vector RAG)</p>
+
+    <div class="flex gap-3 mb-8">
+      <input
+        id="query"
+        type="text"
+        placeholder="Ask a question…"
+        class="flex-1 border border-gray-300 rounded-lg px-4 py-2 text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+      />
+      <button
+        onclick="ask()"
+        class="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 transition font-medium"
+      >
+        Ask
+      </button>
+    </div>
+
+    <div id="error" class="hidden bg-red-50 border border-red-200 rounded-lg p-4 text-red-700 mb-6"></div>
+
+    <div id="results" class="hidden">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <!-- Strategy A -->
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+          <h2 class="text-lg font-semibold text-gray-800 mb-1">Strategy A — Markdown KB (BM25)</h2>
+          <p class="text-xs text-gray-400 mb-4">Keyword retrieval · heading-boosted · stopword-filtered</p>
+          <div id="a-sources" class="mb-4 flex flex-wrap gap-2"></div>
+          <p id="a-answer" class="text-gray-700 leading-relaxed"></p>
+          <div id="a-meta" class="mt-4 flex items-center gap-3 text-xs text-gray-500"></div>
+        </div>
+        <!-- Strategy B -->
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+          <h2 class="text-lg font-semibold text-gray-800 mb-1">Strategy B — Vector RAG (FAISS)</h2>
+          <p class="text-xs text-gray-400 mb-4">Semantic retrieval · OpenAI embeddings · cosine similarity</p>
+          <div id="b-sources" class="mb-4 flex flex-wrap gap-2"></div>
+          <p id="b-answer" class="text-gray-700 leading-relaxed"></p>
+          <div id="b-meta" class="mt-4 flex items-center gap-3 text-xs text-gray-500"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function ask() {
+      const q = document.getElementById('query').value.trim();
+      if (!q) return;
+
+      const errEl = document.getElementById('error');
+      const resEl = document.getElementById('results');
+      errEl.classList.add('hidden');
+      resEl.classList.add('hidden');
+
+      try {
+        const resp = await fetch('/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: q }),
+        });
+
+        if (resp.status === 409) {
+          errEl.textContent = 'System not indexed yet. Run: curl -X POST http://localhost:8000/index';
+          errEl.classList.remove('hidden');
+          return;
+        }
+
+        const data = await resp.json();
+        render('a', data.markdown);
+        render('b', data.vector);
+        resEl.classList.remove('hidden');
+      } catch (err) {
+        errEl.textContent = 'Request failed: ' + err.message;
+        errEl.classList.remove('hidden');
+      }
+    }
+
+    function render(prefix, result) {
+      const sourcesEl = document.getElementById(prefix + '-sources');
+      if (result.sources && result.sources.length > 0) {
+        sourcesEl.innerHTML = result.sources
+          .map(s => `<span class="bg-blue-50 text-blue-700 border border-blue-200 text-xs px-2 py-1 rounded font-mono">${s.file}#${s.anchor}</span>`)
+          .join('');
+      } else {
+        sourcesEl.innerHTML = '<span class="text-gray-400 text-xs">No sources selected</span>';
+      }
+
+      document.getElementById(prefix + '-answer').textContent = result.answer;
+
+      const groundedBadge = result.grounded
+        ? '<span class="bg-green-100 text-green-700 px-2 py-0.5 rounded">Grounded</span>'
+        : '<span class="bg-red-100 text-red-700 px-2 py-0.5 rounded">Not grounded</span>';
+      document.getElementById(prefix + '-meta').innerHTML =
+        groundedBadge + `<span>Confidence: ${result.confidence.toFixed(3)}</span>`;
+    }
+
+    document.getElementById('query').addEventListener('keydown', e => {
+      if (e.key === 'Enter') ask();
+    });
+  </script>
+</body>
+</html>
