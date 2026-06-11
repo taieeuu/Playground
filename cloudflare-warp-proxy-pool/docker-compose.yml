@@ -1,0 +1,55 @@
+services:
+  warp_1:
+    image: caomingjun/warp
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun
+    sysctls:
+      - net.ipv4.conf.all.src_valid_mark=1
+    environment:
+      - WARP_SLEEP=5
+    restart: unless-stopped
+
+  warp_2:
+    image: caomingjun/warp
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun
+    sysctls:
+      - net.ipv4.conf.all.src_valid_mark=1
+    environment:
+      - WARP_SLEEP=5
+    restart: unless-stopped
+
+  app_1:
+    build: ./app
+    environment:
+      - HTTPS_PROXY=socks5://warp_1:1080
+      - HTTP_PROXY=socks5://warp_1:1080
+      - INSTANCE_ID=app_1
+    depends_on:
+      - warp_1
+    restart: unless-stopped
+
+  app_2:
+    build: ./app
+    environment:
+      - HTTPS_PROXY=socks5://warp_2:1080
+      - HTTP_PROXY=socks5://warp_2:1080
+      - INSTANCE_ID=app_2
+    depends_on:
+      - warp_2
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - app_1
+      - app_2
+    restart: unless-stopped
